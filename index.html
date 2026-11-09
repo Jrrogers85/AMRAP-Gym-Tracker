@@ -720,7 +720,7 @@
   </div>
 </div>
 
-<footer class="note">Backed up to the cloud automatically. Add to Home Screen (Share → Add to Home Screen on iPhone) for an app-like icon.<br><span style="opacity:0.5;">Build 2026-10-27-a</span></footer>
+<footer class="note">Backed up to the cloud automatically. Add to Home Screen (Share → Add to Home Screen on iPhone) for an app-like icon.<br><span style="opacity:0.5;">Build 2026-11-08-a</span></footer>
 
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
@@ -1015,6 +1015,46 @@
       return true;
     }
     return false;
+  }
+
+  // Which exercise names have changed since the last confirmed lineup, as from/to pairs.
+  // Returns null when the lineup's SHAPE changed (a superset added or removed) — that's an
+  // unambiguous new routine and gets reset outright, so there's nothing to ask about.
+  function exerciseNameChanges(day){
+    var dayData = config.days[day];
+    if(!dayData) return [];
+    var now = dayExerciseNames(day), prev;
+    try{ prev = JSON.parse(dayData.exerciseNamesSnapshot || "[]"); }catch(e){ prev = []; }
+    if(!Array.isArray(prev) || prev.length !== now.length) return null;
+    var diffs = [];
+    for(var i = 0; i < now.length; i++){
+      if(prev[i] !== now[i]) diffs.push({ from: prev[i], to: now[i] });
+    }
+    return diffs;
+  }
+
+  // Locking a day is the moment you declare "this is my routine now", which makes it the
+  // right place to settle whether what you just edited was a new routine or a typo fix.
+  // The app can't tell those apart from the names alone — "Bech" to "Bench" looks exactly
+  // like swapping one exercise for another — so it shows you the changes and asks once,
+  // rather than silently resetting a count you'd been building for weeks.
+  function confirmRoutineChangeOnLock(day){
+    var dayData = config.days[day];
+    if(!dayData) return;
+    var diffs = exerciseNameChanges(day);
+    if(!diffs || !diffs.length){
+      // Nothing changed (or the shape changed and was already handled) — just re-sync.
+      dayData.exerciseNamesSnapshot = dayExerciseSignature(day);
+      return;
+    }
+    var streak = dayData.exerciseStreak || 0;
+    var lines = diffs.map(function(d){ return "  " + d.from + "  →  " + d.to; }).join("\n");
+    var msg = "Exercise names changed:\n\n" + lines + "\n\n" +
+      "Is this a different routine?\n\n" +
+      "OK — start the count over\n" +
+      "Cancel — just corrections, keep it at " + streak;
+    if(confirm(msg)) dayData.exerciseStreak = 0;
+    dayData.exerciseNamesSnapshot = dayExerciseSignature(day);
   }
 
   function renderDayStreakNote(day){
@@ -2325,14 +2365,10 @@
         target[field] = val;
         if(field === "reps") refreshSetupSideNote(inp, target);
         if(field === "name"){
-          // Swapping which exercise is used resets the "in a row" streak — reps/weight
-          // edits (the other fields this same listener handles) are normal progression,
-          // not a lineup change, so they don't touch it.
-          var newSig = dayExerciseSignature(day);
-          if(newSig !== dayData.exerciseNamesSnapshot){
-            dayData.exerciseNamesSnapshot = newSig;
-            dayData.exerciseStreak = 0;
-          }
+          // Deliberately does NOT touch the "in a row" count. Typing can't tell the app
+          // whether you swapped an exercise or fixed a spelling, and resetting on every
+          // keystroke-committed edit meant a typo fix wiped weeks of count. That decision
+          // is made once, when you lock the day — see confirmRoutineChangeOnLock.
           renderDayStreakNote(day);
         }
         saveConfig(config);
@@ -2428,8 +2464,11 @@
   }
 
   document.getElementById("lockToggleBtn").addEventListener("click", function(){
-    var dayData = config.days[config.currentDay];
-    dayData.locked = !dayData.locked;
+    var day = config.currentDay;
+    var dayData = config.days[day];
+    var locking = !dayData.locked;
+    if(locking) confirmRoutineChangeOnLock(day);
+    dayData.locked = locking;
     saveConfig(config);
     renderSetup();
   });
@@ -3587,13 +3626,13 @@
       var dayData = config.days[day];
       if(meta && meta.type !== "rest" && dayData){
         ensureDayStreakFields(day);
-        var sig = dayExerciseSignature(day);
-        if(dayData.exerciseNamesSnapshot === sig){
-          dayData.exerciseStreak = (dayData.exerciseStreak || 0) + 1;
-        } else {
-          dayData.exerciseNamesSnapshot = sig;
-          dayData.exerciseStreak = 1;
-        }
+        // Always counts up. If names changed since the last snapshot without you locking
+        // to say whether that was a new routine, the generous reading wins — a count
+        // that runs slightly long is a smaller annoyance than one silently wiped by a
+        // correction you never got asked about. Auto-Fill and adding or removing a
+        // superset still zero it outright; those are unambiguous.
+        dayData.exerciseNamesSnapshot = dayExerciseSignature(day);
+        dayData.exerciseStreak = (dayData.exerciseStreak || 0) + 1;
         saveConfig(config);
       }
     })();
