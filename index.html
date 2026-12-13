@@ -145,6 +145,33 @@
   .setup-reps-wrap input{width:58px; text-align:center; margin:0; padding:6px 4px; font-size:14px;}
   .setup-side-note:empty{display:none;}
   .setup-exercise + .setup-exercise{margin-top:12px; padding-top:12px; border-top:1px solid var(--border);}
+  /* The playing card. Light face on the dark app on purpose — it reads as a real card and
+     signals "you're somewhere else now". Corner indices are oversized so the rank is
+     legible at arm's length; the centre carries the work rather than the pips, because
+     counting seven little hearts mid-set is not what you need. */
+  .playing-card{
+    position:relative; background:#fbfaf7; border-radius:16px; width:100%; max-width:320px;
+    margin:14px auto 0; aspect-ratio:5/7; display:flex; flex-direction:column;
+    align-items:center; justify-content:center; padding:14px; text-align:center;
+    cursor:pointer; user-select:none; -webkit-user-select:none;
+  }
+  .playing-card:active{transform:scale(0.985);}
+  .pc-ix{position:absolute; line-height:0.92; font-weight:500; display:flex; flex-direction:column; align-items:center;}
+  .pc-tl{top:14px; left:16px;}
+  .pc-br{bottom:14px; right:16px; transform:rotate(180deg);}
+  .pc-r{font-size:46px;}
+  .pc-s{font-size:36px;}
+  .pc-ex{font-size:21px; font-weight:600; color:#15202b; line-height:1.2; padding:0 8px;}
+  .pc-reps{font-size:36px; font-weight:700; margin:8px 0 2px; line-height:1;}
+  .pc-tot{font-size:13px; color:#6b7280;}
+  .pc-how{font-size:12px; color:#4b5563; line-height:1.45; margin-top:12px; padding:0 14px;}
+  .playing-card.done{background:var(--card2); box-shadow:inset 0 0 0 1px var(--border);}
+  .playing-card.done .pc-ex{color:var(--text);}
+  .playing-card.done .pc-how{color:var(--muted);}
+  button.secondary.cardOpt.on{background:var(--accent); color:#08130c; border-color:var(--accent);}
+  .card-lineup-row{display:flex; gap:10px; align-items:baseline; margin-bottom:7px; font-size:14px;}
+  .card-lineup-row .sx{width:22px; flex:none; font-size:18px; text-align:center;}
+  .card-lineup-row .nm{color:var(--text);}
   .col-head{display:grid; grid-template-columns:1fr 70px 70px; gap:8px; font-size:13px; color:var(--accent2); font-weight:700; text-transform:uppercase; letter-spacing:0.5px; margin-bottom:6px;}
   .col-head div:not(:first-child){text-align:center;}
   .rest-screen{text-align:center; padding:30px 0;}
@@ -264,6 +291,9 @@
       </div>
       <div class="idle-hint" id="fixedDurationNote" style="display:none;"></div>
       <div class="idle-hint" id="restDayMsg" style="display:none;">Rest day &mdash; no exercises scheduled. Enjoy the recovery! 🛌</div>
+      <!-- Deliberately NOT a day in the rotation: it's a travel/anywhere session you reach
+           for when you want it, not something that comes round every seventh workout. -->
+      <button class="secondary" id="openCardDeckBtn" style="margin-top:12px;">🃏 Card Deck Workout</button>
 
       <h2 id="idlePreviewHeading" style="margin-top:16px;">Today's Exercises</h2>
       <div class="col-head" id="idlePreviewColHead" style="grid-template-columns:1fr 60px 60px;"><div>Exercise</div><div>Reps</div><div>Weight</div></div>
@@ -704,6 +734,74 @@
 
 </main>
 
+<!-- CARD DECK OVERLAY — a self-contained workout that borrows none of the day machinery.
+     Two screens: pick your options, then flip cards until the deck runs out. -->
+<div id="cardDeckOverlay" style="display:none; position:fixed; inset:0; z-index:95; background:var(--bg); flex-direction:column; overflow-y:auto;">
+
+  <div id="cardSetupView" style="padding:calc(env(safe-area-inset-top) + 16px) 16px calc(env(safe-area-inset-bottom) + 16px); max-width:560px; margin:0 auto; width:100%;">
+    <h2 style="margin:0 0 4px; font-size:19px;">🃏 Card Deck</h2>
+    <p class="muted" style="font-size:13px; margin:0 0 16px;">Flip a card, do the reps. Suit picks the exercise, number picks the count. No thinking required.</p>
+
+    <div class="card">
+      <h2>Where are you?</h2>
+      <div class="row2">
+        <button class="secondary cardOpt" data-opt="quiet" data-val="1">🤫 Quiet</button>
+        <button class="secondary cardOpt" data-opt="quiet" data-val="0">🔊 Loud</button>
+      </div>
+      <p class="muted" style="font-size:11px; margin:8px 0 0;" id="cardQuietNote"></p>
+    </div>
+
+    <div class="card">
+      <h2>How mean?</h2>
+      <div class="row2">
+        <button class="secondary cardOpt" data-opt="hard" data-val="0">Default</button>
+        <button class="secondary cardOpt" data-opt="hard" data-val="1">Hard</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Deck size</h2>
+      <select id="cardDeckSize" style="width:100%;">
+        <option value="half">Half deck &mdash; 27 cards</option>
+        <option value="full">Full deck &mdash; 54 cards</option>
+        <option value="onehalf">One and a half &mdash; 81 cards</option>
+        <option value="double">Double deck &mdash; 108 cards</option>
+      </select>
+      <p class="muted" style="font-size:12px; margin:8px 0 0;" id="cardDeckEstimate"></p>
+    </div>
+
+    <div class="card">
+      <h2>Today's lineup</h2>
+      <div id="cardLineup"></div>
+    </div>
+
+    <button class="primary" id="cardStartBtn">Shuffle &amp; Deal</button>
+    <button class="secondary" id="cardCloseBtn">Back</button>
+  </div>
+
+  <div id="cardPlayView" style="display:none; flex-direction:column; min-height:100%; padding:calc(env(safe-area-inset-top) + 10px) 16px calc(env(safe-area-inset-bottom) + 14px);">
+    <div class="flex-between" style="align-items:center; color:var(--muted); font-size:13px; gap:10px;">
+      <button class="secondary" id="cardBackBtn" style="width:auto; margin:0; padding:6px 12px; font-size:13px; flex:none;">←</button>
+      <span id="cardProgress" style="flex:1; text-align:center;">Card 1 of 54</span>
+      <span id="cardElapsed" style="flex:none; font-variant-numeric:tabular-nums;">0:00</span>
+    </div>
+    <div class="playing-card" id="playingCard" role="button" tabindex="0" aria-label="Tap for the next card">
+      <div class="pc-ix pc-tl"><span class="pc-r" id="pcRank1"></span><span class="pc-s" id="pcSuit1"></span></div>
+      <div class="pc-ix pc-br"><span class="pc-r" id="pcRank2"></span><span class="pc-s" id="pcSuit2"></span></div>
+      <div class="pc-ex" id="pcExercise"></div>
+      <div class="pc-reps" id="pcReps"></div>
+      <div class="pc-tot" id="pcTotal"></div>
+      <div class="pc-how" id="pcHow"></div>
+    </div>
+    <p class="muted" style="text-align:center; font-size:12px; margin:10px 0 0;" id="cardTapHint">Tap the card when you're done</p>
+    <div style="margin-top:auto; padding-top:14px;">
+      <p class="muted" style="text-align:center; font-size:12px; margin:0 0 8px;" id="cardRepTally"></p>
+      <button class="primary" id="cardFinishBtn" style="margin-top:0;">🏁 Finish &amp; Log</button>
+      <button class="secondary danger" id="cardCancelBtn">Cancel (log nothing)</button>
+    </div>
+  </div>
+</div>
+
 <!-- BARCODE SCANNER OVERLAY — full screen, only visible while the camera is live. -->
 <div id="scannerOverlay" style="display:none; position:fixed; inset:0; z-index:100; background:#000; flex-direction:column;">
   <div style="padding:calc(env(safe-area-inset-top) + 12px) 16px 10px; text-align:center; color:var(--text); font-size:15px; font-weight:700;">Point at the barcode</div>
@@ -720,7 +818,7 @@
   </div>
 </div>
 
-<footer class="note">Backed up to the cloud automatically. Add to Home Screen (Share → Add to Home Screen on iPhone) for an app-like icon.<br><span style="opacity:0.5;">Build 2026-11-08-a</span></footer>
+<footer class="note">Backed up to the cloud automatically. Add to Home Screen (Share → Add to Home Screen on iPhone) for an app-like icon.<br><span style="opacity:0.5;">Build 2026-12-12-c</span></footer>
 
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
@@ -838,6 +936,93 @@
          ]}
   };
   var HEAVY_REPS = 6;
+
+  // ---------- Card deck workout ----------
+  // Shuffle, flip, do what the card says. Suit picks the exercise, number picks the count.
+  // Four lineups: quiet enough for a hotel at 5am, or free to thump; default or mean.
+  // Every lineup is push / legs / core / conditioning so whichever you pick you get a
+  // balanced session rather than four flavours of push-up.
+  // "alt" means the movement alternates sides — those round ODD cards up to even so each
+  // side gets the same work, which costs about 12 reps across a full deck.
+  var CARD_SUITS = [
+    { key:"spades",   sym:"♠", red:false },
+    { key:"hearts",   sym:"♥", red:true  },
+    { key:"diamonds", sym:"♦", red:true  },
+    { key:"clubs",    sym:"♣", red:false }
+  ];
+  var CARD_SETS = {
+    "quiet-default": {
+      label: "Quiet · Default",
+      spades:   { name:"Decline Push-up",        alt:false, how:"Feet up on the bed, chest to the floor" },
+      hearts:   { name:"Bulgarian Split Squat",  alt:true,  how:"Rear foot on the bed, front leg does the work" },
+      diamonds: { name:"V-up",                   alt:false, how:"Flat on your back, lift legs and torso together" },
+      clubs:    { name:"Inchworm Walkout",       alt:false, how:"Hinge, walk your hands out to a plank, walk them back" },
+      joker:    { name:"Slow Squats",            alt:false, how:"Three-second pause at the bottom. You know what you did." }
+    },
+    "quiet-hard": {
+      label: "Quiet · Hard",
+      spades:   { name:"Archer Push-up",         alt:true,  how:"Hands wide, lower toward one hand, far arm stays straight" },
+      hearts:   { name:"Cossack Squat",          alt:true,  how:"Wide stance, sit into one hip, other leg straight, toes up" },
+      diamonds: { name:"Hollow Rock",            alt:false, how:"Lower back pressed flat, arms and legs off the floor, rock" },
+      clubs:    { name:"Single-leg Glute Bridge",alt:true,  how:"One foot planted, other leg straight, drive the hips up" },
+      joker:    { name:"Divebomber Push-ups",    alt:false, how:"Start piked, swoop down and forward, reverse back out" }
+    },
+    "loud-default": {
+      label: "Loud · Default",
+      spades:   { name:"Decline Push-up",        alt:false, how:"Feet up on a bench or chair, chest to the floor" },
+      hearts:   { name:"Jump Squat",             alt:false, how:"Squat, explode up, land soft" },
+      diamonds: { name:"V-up",                   alt:false, how:"Flat on your back, lift legs and torso together" },
+      clubs:    { name:"Mountain Climber",       alt:true,  how:"Plank position, drive your knees to your chest" },
+      joker:    { name:"Burpees",                alt:false, how:"Chest to the floor, feet in, jump. You know what you did." }
+    },
+    "loud-hard": {
+      label: "Loud · Hard",
+      spades:   { name:"Clap Push-up",           alt:false, how:"Push hard enough to leave the floor, clap, land soft" },
+      hearts:   { name:"Jump Lunge",             alt:true,  how:"Lunge, jump, switch legs in the air" },
+      diamonds: { name:"Hollow Rock",            alt:false, how:"Lower back pressed flat, arms and legs off the floor, rock" },
+      clubs:    { name:"Mountain Climber",       alt:true,  how:"Plank position, drive your knees to your chest" },
+      joker:    { name:"Full Burpees",           alt:false, how:"Push-up at the bottom, jump at the top. No negotiating." }
+    }
+  };
+  // cards = how many numbered cards; jokers get added on top.
+  var CARD_DECK_SIZES = {
+    half:    { label:"Half deck",        decks:1, cards:26,  jokers:1 },
+    full:    { label:"Full deck",        decks:1, cards:52,  jokers:2 },
+    onehalf: { label:"One and a half",   decks:2, cards:78,  jokers:3 },
+    double:  { label:"Double deck",      decks:2, cards:104, jokers:4 }
+  };
+  var CARD_JOKER_REPS = 20;
+  function cardSetKey(cfgCards){
+    return (cfgCards.quiet ? "quiet" : "loud") + "-" + (cfgCards.hard ? "hard" : "default");
+  }
+  function cardSetFor(cfgCards){ return CARD_SETS[cardSetKey(cfgCards)] || CARD_SETS["quiet-default"]; }
+  function cardRankLabel(n){
+    return n === 11 ? "J" : n === 12 ? "Q" : n === 13 ? "K" : n === 14 ? "A" : String(n);
+  }
+  // Reps actually owed for a card: alternating movements round odd numbers up so both
+  // sides match, and the per-side figure is what gets shown.
+  function cardRepPlan(card, set){
+    if(card.joker) return { ex:set.joker, total:CARD_JOKER_REPS, perSide:null };
+    var ex = set[card.suit];
+    if(!ex.alt) return { ex:ex, total:card.n, perSide:null };
+    var perSide = Math.ceil(card.n / 2);
+    return { ex:ex, total:perSide * 2, perSide:perSide };
+  }
+  function buildCardDeck(sizeKey){
+    var spec = CARD_DECK_SIZES[sizeKey] || CARD_DECK_SIZES.full;
+    var pool = [];
+    for(var d = 0; d < spec.decks; d++){
+      CARD_SUITS.forEach(function(s){
+        for(var n = 2; n <= 14; n++) pool.push({ suit:s.key, sym:s.sym, red:s.red, n:n });
+      });
+    }
+    pool = shuffle(pool).slice(0, spec.cards);
+    for(var j = 0; j < spec.jokers; j++) pool.push({ joker:true, sym:"JOKER", red:false, n:CARD_JOKER_REPS });
+    return shuffle(pool);
+  }
+  function cardDeckTotalReps(deck, set){
+    return deck.reduce(function(sum, c){ return sum + cardRepPlan(c, set).total; }, 0);
+  }
 
   var HOLD_EXERCISES = ["Wall Sit"];
   var DEFAULT_HOLD_SEC = 60;
@@ -1464,6 +1649,7 @@
       restSec1: 60,
       restSec2: 120,
       restTimersV1: true,
+      cardDeck: { size:"full", quiet:true, hard:false },
       // Field-tested on iPhone: "solo" and "duck" are BOTH silenced by the mute switch, and
       // only "takeover" survives it — but takeover stops other audio for good. "duck" is the
       // one mode where a podcast lives through a workout, so it's the default, paired with
@@ -1557,6 +1743,12 @@
       }
       if(!(cfg.restSec1 > 0)) cfg.restSec1 = 60;
       if(!(cfg.restSec2 > 0)) cfg.restSec2 = 120;
+      if(!cfg.cardDeck || typeof cfg.cardDeck !== "object"){
+        cfg.cardDeck = { size:"full", quiet:true, hard:false };
+      }
+      if(!CARD_DECK_SIZES[cfg.cardDeck.size]) cfg.cardDeck.size = "full";
+      cfg.cardDeck.quiet = cfg.cardDeck.quiet !== false;
+      cfg.cardDeck.hard = cfg.cardDeck.hard === true;
       if(["solo","duck","takeover"].indexOf(cfg.audioShareMode) === -1) cfg.audioShareMode = "duck";
       if(typeof cfg.usdaApiKey !== "string") cfg.usdaApiKey = "";
       if(!cfg.profile) cfg.profile = { age:null, sex:"", heightFt:null, heightIn:null, weightLb:null, activityLevel:"moderate", goal:"maintain" };
@@ -4469,6 +4661,258 @@
 
   document.getElementById("restResetBtn").addEventListener("click", stopAllRestTimers);
 
+  // ---------- Card deck controller ----------
+  // Kept entirely separate from the day machinery: no DAY_META entry, no place in the
+  // rotation, its own overlay and its own session store. It writes one history record
+  // when you finish and touches nothing else.
+  var CARD_SESSION_KEY = "amrap_card_session_v1";
+  var cardSession = null;
+  var cardTickId = null;
+
+  function loadCardSession(){
+    try{ return JSON.parse(localStorage.getItem(CARD_SESSION_KEY) || "null"); }catch(e){ return null; }
+  }
+  function saveCardSession(){
+    try{
+      if(cardSession) localStorage.setItem(CARD_SESSION_KEY, JSON.stringify(cardSession));
+      else localStorage.removeItem(CARD_SESSION_KEY);
+    }catch(e){}
+  }
+  function cardCfg(){
+    if(!config.cardDeck) config.cardDeck = { size:"full", quiet:true, hard:false };
+    return config.cardDeck;
+  }
+
+  function renderCardSetup(){
+    var c = cardCfg();
+    document.querySelectorAll(".cardOpt").forEach(function(btn){
+      var on = (btn.dataset.opt === "quiet") ? (c.quiet === (btn.dataset.val === "1"))
+                                             : (c.hard === (btn.dataset.val === "1"));
+      btn.classList.toggle("on", on);
+    });
+    document.getElementById("cardQuietNote").textContent = c.quiet
+      ? "No jumping, no thumping — safe above someone's head at 5am."
+      : "Jumping allowed. Burpees on the jokers.";
+    document.getElementById("cardDeckSize").value = c.size;
+
+    var set = cardSetFor(c);
+    var lineup = CARD_SUITS.map(function(s){
+      return '<div class="card-lineup-row"><span class="sx" style="color:' +
+        (s.red ? "var(--danger)" : "var(--muted)") + ';">' + s.sym + '</span>' +
+        '<span class="nm">' + escapeHtml(set[s.key].name) + '</span></div>';
+    }).join("") +
+    '<div class="card-lineup-row"><span class="sx">🃏</span><span class="nm">' +
+      CARD_JOKER_REPS + ' × ' + escapeHtml(set.joker.name) + '</span></div>';
+    document.getElementById("cardLineup").innerHTML = lineup;
+
+    // A rough rep count so the deck size means something before you commit to it.
+    var spec = CARD_DECK_SIZES[c.size] || CARD_DECK_SIZES.full;
+    var avgPerCard = 8;   // mean of 2..14
+    var est = Math.round(spec.cards * avgPerCard + spec.jokers * CARD_JOKER_REPS);
+    document.getElementById("cardDeckEstimate").textContent =
+      "Roughly " + est.toLocaleString() + " reps · " + Math.round(est / 15) + "–" + Math.round(est / 9) + " minutes";
+  }
+
+  function openCardDeck(){
+    document.getElementById("cardDeckOverlay").style.display = "flex";
+    cardSession = loadCardSession();
+    if(cardSession && cardSession.deck && cardSession.i < cardSession.deck.length){
+      showCardPlay();
+    } else {
+      cardSession = null;
+      saveCardSession();
+      document.getElementById("cardSetupView").style.display = "block";
+      document.getElementById("cardPlayView").style.display = "none";
+      renderCardSetup();
+    }
+  }
+  function closeCardDeck(){
+    stopCardTicker();
+    document.getElementById("cardDeckOverlay").style.display = "none";
+  }
+  function stopCardTicker(){
+    if(cardTickId){ clearInterval(cardTickId); cardTickId = null; }
+  }
+
+  function showCardPlay(){
+    document.getElementById("cardSetupView").style.display = "none";
+    document.getElementById("cardPlayView").style.display = "flex";
+    renderCurrentCard();
+    stopCardTicker();
+    cardTickId = setInterval(renderCardElapsed, 1000);
+    renderCardElapsed();
+  }
+  function renderCardElapsed(){
+    if(!cardSession) return;
+    var sec = Math.max(0, Math.round((Date.now() - cardSession.startedAt) / 1000));
+    document.getElementById("cardElapsed").textContent = formatQuickTime(sec);
+  }
+
+  function renderCurrentCard(){
+    if(!cardSession) return;
+    var set = CARD_SETS[cardSession.setKey] || CARD_SETS["quiet-default"];
+    var el = document.getElementById("playingCard");
+    var done = cardSession.i >= cardSession.deck.length;
+    el.classList.toggle("done", done);
+
+    if(done){
+      document.getElementById("pcRank1").textContent = "";
+      document.getElementById("pcRank2").textContent = "";
+      document.getElementById("pcSuit1").textContent = "";
+      document.getElementById("pcSuit2").textContent = "";
+      document.getElementById("pcExercise").textContent = "Deck cleared";
+      document.getElementById("pcReps").textContent = cardSession.reps.toLocaleString();
+      document.getElementById("pcReps").style.color = "var(--accent)";
+      document.getElementById("pcTotal").textContent = "reps";
+      document.getElementById("pcHow").textContent = "Tap Finish to log it.";
+      document.getElementById("cardProgress").textContent = cardSession.deck.length + " of " + cardSession.deck.length;
+      document.getElementById("cardTapHint").textContent = "";
+      document.getElementById("cardRepTally").textContent = "";
+      return;
+    }
+
+    var card = cardSession.deck[cardSession.i];
+    var plan = cardRepPlan(card, set);
+    var col = card.red ? "#c0392b" : "#15202b";
+    var rank = card.joker ? "★" : cardRankLabel(card.n);
+    document.getElementById("pcRank1").textContent = rank;
+    document.getElementById("pcRank2").textContent = rank;
+    document.getElementById("pcSuit1").textContent = card.joker ? "" : card.sym;
+    document.getElementById("pcSuit2").textContent = card.joker ? "" : card.sym;
+    ["pcRank1","pcRank2","pcSuit1","pcSuit2"].forEach(function(id){
+      document.getElementById(id).style.color = col;
+    });
+    document.getElementById("pcExercise").textContent = plan.ex.name;
+    var repsEl = document.getElementById("pcReps");
+    repsEl.textContent = plan.perSide ? (plan.perSide + " each side") : (plan.total + " reps");
+    repsEl.style.color = col;
+    repsEl.style.fontSize = plan.perSide ? "26px" : "36px";
+    document.getElementById("pcTotal").textContent = plan.perSide ? (plan.total + " total") : "";
+    document.getElementById("pcHow").textContent = plan.ex.how;
+    document.getElementById("cardProgress").textContent =
+      "Card " + (cardSession.i + 1) + " of " + cardSession.deck.length;
+    document.getElementById("cardTapHint").textContent = "Tap the card when you're done";
+    document.getElementById("cardRepTally").textContent =
+      cardSession.reps.toLocaleString() + " reps so far";
+  }
+
+  function flipCard(){
+    if(!cardSession || cardSession.i >= cardSession.deck.length) return;
+    var set = CARD_SETS[cardSession.setKey] || CARD_SETS["quiet-default"];
+    cardSession.reps += cardRepPlan(cardSession.deck[cardSession.i], set).total;
+    cardSession.i += 1;
+    saveCardSession();
+    if(cardSession.i >= cardSession.deck.length) playFinishedSound();
+    renderCurrentCard();
+  }
+
+  function finishCardDeck(){
+    if(!cardSession) { closeCardDeck(); return; }
+    var elapsedSec = Math.max(1, Math.round((Date.now() - cardSession.startedAt) / 1000));
+    if(cardSession.i === 0){
+      alert("No cards turned yet — there's nothing to log.\n\nUse Cancel to back out, or ← to leave it running.");
+      return;
+    }
+    var set = CARD_SETS[cardSession.setKey] || CARD_SETS["quiet-default"];
+    var cals = estimateCardDeckCalories(elapsedSec);
+    var rec = {
+      id: makeHistoryId(),
+      date: new Date(cardSession.startedAt).toISOString(),
+      day: null,
+      dayLabel: "Card Deck",
+      dayType: "cards",
+      capMin: null,
+      elapsedSec: elapsedSec,
+      roundsCompleted: cardSession.i,
+      totalSets: cardSession.deck.length,
+      rounds: [],
+      cardReps: cardSession.reps,
+      cardMode: set.label,
+      cardDeckSize: (CARD_DECK_SIZES[cardSession.size] || {}).label || cardSession.size,
+      intensity: "hard",
+      calories: cals ? cals.total : null,
+      caloriesWork: cals ? cals.work : null,
+      caloriesEpoc: cals ? cals.epoc : null
+    };
+    var history = loadHistory();
+    history.unshift(rec);
+    saveHistory(history);
+    cardSession = null;
+    saveCardSession();
+    closeCardDeck();
+    alert("Logged: " + rec.roundsCompleted + " cards · " + rec.cardReps.toLocaleString() + " reps.");
+    renderHistory();
+  }
+
+  // 8 METs — the Compendium value for vigorous calisthenics and for circuit training with
+  // minimal rest, which is what flipping cards at pace actually is.
+  //
+  // Worth noting why 8 is safe here when the strength days had to come DOWN to 6.5: those
+  // multiply the MET by an intensity factor and again by a pace factor, so a nominal 8 was
+  // landing near 10.5 and counting the same effort three times. This has no multipliers —
+  // flat MET × weight × time, resting subtracted because it's already in your daily total,
+  // then afterburn. Eight means eight.
+  var CARD_DECK_MET = 8;
+  function estimateCardDeckCalories(elapsedSec){
+    var weightKg = getWeightKg();
+    if(!weightKg) return null;
+    var hours = elapsedSec / 3600;
+    var gross = CARD_DECK_MET * weightKg * hours;
+    var bmr = computeBMR();
+    var resting = bmr ? (bmr / 24) * hours : weightKg * hours;
+    var work = Math.max(0, gross - resting);
+    var epoc = work * EPOC_PCT.hard;
+    return { work: Math.round(work), epoc: Math.round(epoc), total: Math.round(work + epoc) };
+  }
+
+  document.getElementById("openCardDeckBtn").addEventListener("click", openCardDeck);
+  document.getElementById("cardCloseBtn").addEventListener("click", closeCardDeck);
+  document.querySelectorAll(".cardOpt").forEach(function(btn){
+    btn.addEventListener("click", function(){
+      var c = cardCfg();
+      c[btn.dataset.opt] = (btn.dataset.val === "1");
+      saveConfig(config);
+      renderCardSetup();
+    });
+  });
+  document.getElementById("cardDeckSize").addEventListener("change", function(){
+    cardCfg().size = this.value;
+    saveConfig(config);
+    renderCardSetup();
+  });
+  document.getElementById("cardStartBtn").addEventListener("click", function(){
+    var c = cardCfg();
+    ensureBeepPermission();   // claimed inside a real tap, same as starting a workout
+    cardSession = {
+      startedAt: Date.now(),
+      setKey: cardSetKey(c),
+      size: c.size,
+      deck: buildCardDeck(c.size),
+      i: 0,
+      reps: 0
+    };
+    saveCardSession();
+    showCardPlay();
+  });
+  // Three ways out, doing three different things:
+  //   ←       step away, deck stays exactly where it is, reopen to carry on
+  //   Cancel  throw it away, nothing reaches History
+  //   Finish  log what you actually turned
+  document.getElementById("cardBackBtn").addEventListener("click", closeCardDeck);
+  document.getElementById("cardCancelBtn").addEventListener("click", function(){
+    var turned = cardSession ? cardSession.i : 0;
+    if(turned > 0 && !confirm("Discard this session?\n\n" + turned + " card" + (turned === 1 ? "" : "s") +
+       " and " + cardSession.reps.toLocaleString() + " reps won't be logged. This can't be undone.")) return;
+    cardSession = null;
+    saveCardSession();
+    closeCardDeck();
+  });
+  document.getElementById("playingCard").addEventListener("click", flipCard);
+  document.getElementById("playingCard").addEventListener("keydown", function(e){
+    if(e.key === "Enter" || e.key === " "){ e.preventDefault(); flipCard(); }
+  });
+  document.getElementById("cardFinishBtn").addEventListener("click", finishCardDeck);
+
   // ---------- Profile screen ----------
   function renderProfile(){
     var p = config.profile || {};
@@ -4697,6 +5141,7 @@
       opts += '<option value="'+d+'"'+(historyDayFilter === String(d) ? " selected" : "")+'>' +
               escapeHtml(meta.label) + '</option>';
     }
+    opts += '<option value="cards"'+(historyDayFilter === "cards" ? " selected" : "")+'>Card Deck</option>';
     sel.innerHTML = opts;
     sel.value = historyDayFilter;
     // Wired here, not at the end of renderHistory — that function returns early when there
@@ -4715,7 +5160,9 @@
     var wrap = document.getElementById("historyList");
     var monthLabel = calViewDate.toLocaleDateString(undefined, { month:"long", year:"numeric" });
     var byDay = historyDayFilter !== "all";
-    var dayLabel = byDay && DAY_META[historyDayFilter] ? DAY_META[historyDayFilter].label : "";
+    var byCards = historyDayFilter === "cards";
+    var dayLabel = byCards ? "Card Deck"
+      : (byDay && DAY_META[historyDayFilter] ? DAY_META[historyDayFilter].label : "");
     document.getElementById("historyListMonthNote").textContent =
       byDay ? ("Showing every " + dayLabel) : ("Showing " + monthLabel);
 
@@ -4725,7 +5172,9 @@
       return;
     }
     var history;
-    if(byDay){
+    if(byCards){
+      history = allHistory.filter(function(r){ return r.dayType === "cards"; });
+    } else if(byDay){
       // Deliberately ignores the month — the reason to filter by day is to watch one lift
       // progress over weeks, which a one-month window would cut in half.
       history = allHistory.filter(function(r){ return String(r.day) === historyDayFilter; });
@@ -4754,6 +5203,7 @@
       var weightTag = totalVolume > 0 ? (' &middot; ' + Math.round(totalVolume).toLocaleString() + ' lb lifted') : "";
       var roundsLabel;
       if(rec.dayType === "timed") roundsLabel = "1 continuous set";
+      else if(rec.dayType === "cards") roundsLabel = rec.roundsCompleted + " / " + (rec.totalSets || rec.roundsCompleted) + " cards &middot; " + (rec.cardReps || 0).toLocaleString() + " reps";
       else if(rec.dayType === "interval" || rec.dayType === "circuit") roundsLabel = rec.roundsCompleted + " / " + (rec.totalSets || rec.roundsCompleted) + " sets";
       else roundsLabel = rec.roundsCompleted + " rounds";
       item.innerHTML =
@@ -4772,7 +5222,9 @@
         if(detail.classList.contains("open")){ detail.classList.remove("open"); return; }
         if(!detail.dataset.built){
           var rec = history[idx];
-          if(rec.dayType === "timed" || rec.dayType === "interval" || rec.dayType === "circuit"){
+          if(rec.dayType === "cards"){
+            detail.appendChild(buildCardDeckDetail(rec));
+          } else if(rec.dayType === "timed" || rec.dayType === "interval" || rec.dayType === "circuit"){
             detail.appendChild(buildCardioDetail(rec));
           } else {
             detail.appendChild(buildHistoryTotals(rec));
@@ -4903,6 +5355,31 @@
     wrap.appendChild(title);
     wrap.appendChild(table);
     wrap.appendChild(summary);
+    return wrap;
+  }
+
+  // Card sessions log one line rather than per-exercise rows — the deck is random, so
+  // there's no lineup to compare against and nothing to progress on. Reps and time are
+  // the only numbers that mean anything.
+  function buildCardDeckDetail(rec){
+    var wrap = document.createElement("div");
+    var rows = [
+      ["Mode", rec.cardMode || "—"],
+      ["Deck", rec.cardDeckSize || "—"],
+      ["Cards turned", rec.roundsCompleted + " of " + (rec.totalSets || rec.roundsCompleted)],
+      ["Total reps", (rec.cardReps || 0).toLocaleString()]
+    ];
+    var table = document.createElement("table");
+    table.innerHTML = rows.map(function(r){
+      return '<tr><td style="color:var(--muted);">' + escapeHtml(r[0]) + '</td>' +
+             '<td style="text-align:right;">' + escapeHtml(String(r[1])) + '</td></tr>';
+    }).join("");
+    var title = document.createElement("p");
+    title.className = "superset-title";
+    title.style.margin = "14px 0 6px";
+    title.textContent = "Card Deck";
+    wrap.appendChild(title);
+    wrap.appendChild(table);
     return wrap;
   }
 
