@@ -829,7 +829,7 @@
   </div>
 </div>
 
-<footer class="note">Backed up to the cloud automatically. Add to Home Screen (Share → Add to Home Screen on iPhone) for an app-like icon.<br><span style="opacity:0.5;">Build 2026-12-12-d</span></footer>
+<footer class="note">Backed up to the cloud automatically. Add to Home Screen (Share → Add to Home Screen on iPhone) for an app-like icon.<br><span style="opacity:0.5;">Build 2026-12-30-a</span></footer>
 
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
@@ -2892,6 +2892,16 @@
     return Math.max(1, Math.round(capMin / cycleMin));
   }
 
+  // The ab circuit starts on work and ends on work, so its real length is one rest SHORTER
+  // than sets x cycle. Rounding to the nearest set could therefore stop it before the chosen
+  // time (60s/20s at 15 min gave 11 sets = 14:20). This picks the fewest sets whose final
+  // work block ends at or after the chosen time.
+  function circuitRunSec(sets, workSec, restSec){ return sets * workSec + (sets - 1) * restSec; }
+  function setsForDay(meta, timing, capMin){
+    if(meta.type !== "circuit") return computeIntervalSets(timing.workSec, timing.restSec, capMin);
+    return Math.max(1, Math.ceil((capMin * 60 + timing.restSec) / (timing.workSec + timing.restSec)));
+  }
+
   // Rest/work duration for an interval day comes from that day's own Setup config
   // (user-customizable) and falls back to the DAY_META default if unset/invalid.
   function getIntervalTiming(day){
@@ -2912,11 +2922,13 @@
       fixedNote.textContent = "1 continuous set · " + selectedCap + " min, no rest breaks.";
     } else if(meta.type === "interval" || meta.type === "circuit"){
       var timing = getIntervalTiming(day);
-      var sets = computeIntervalSets(timing.workSec, timing.restSec, selectedCap);
-      var totalMin = Math.round(sets * (timing.workSec + timing.restSec) / 60);
+      var sets = setsForDay(meta, timing, selectedCap);
+      var totalText = meta.type === "circuit"
+        ? "finishes at " + formatQuickTime(circuitRunSec(sets, timing.workSec, timing.restSec))
+        : Math.round(sets * (timing.workSec + timing.restSec) / 60) + " min total";
       var startsWith = (meta.startPhase === "work") ? "starts right into work" : "starts with rest";
       fixedNote.style.display = "block";
-      fixedNote.textContent = "Auto interval: " + sets + " sets × " + timing.workSec + "s work / " + timing.restSec + "s rest · " + totalMin + " min total, " + startsWith + ".";
+      fixedNote.textContent = "Auto interval: " + sets + " sets × " + timing.workSec + "s work / " + timing.restSec + "s rest · " + totalText + ", " + startsWith + ".";
     } else {
       fixedNote.style.display = "none";
     }
@@ -3116,8 +3128,9 @@
     var timing = null;
     if(meta.type === "interval" || meta.type === "circuit"){
       timing = getIntervalTiming(day);
-      intervalSets = computeIntervalSets(timing.workSec, timing.restSec, selectedCap);
-      capMin = Math.round(intervalSets * (timing.workSec + timing.restSec) / 60);
+      intervalSets = setsForDay(meta, timing, selectedCap);
+      // The circuit keeps the time you picked as its cap, since it now runs to or past it.
+      if(meta.type !== "circuit") capMin = Math.round(intervalSets * (timing.workSec + timing.restSec) / 60);
     }
     var dayDataSnapshot = JSON.parse(JSON.stringify(config.days[day]));
     session = {
@@ -3874,21 +3887,21 @@
     var capSec = session.capMin*60;
     var warn = document.getElementById("capWarning");
     if(totalSec >= capSec){
-      warn.textContent = "⏰ Time cap reached — wrap up!";
+      // The ab circuit deliberately runs past the chosen time to finish its last set.
+      warn.textContent = session.dayType === "circuit" ? "" : "⏰ Time cap reached — wrap up!";
       // Ding once when the cap is hit, but never pause/stop anything — you might be
       // mid-round and want to finish it out.
       //
-      // Skipped entirely on interval/circuit days: their cap is *derived* from the set count
-      // (12 sets x 75s = exactly the 15-minute cap), so the cap and the final set land at the
-      // same instant, and updateIntervalDisplay already plays the finished sound there. Left
-      // in, you'd hear the "workout done" sound twice, back to back.
+      // Skipped entirely on interval/circuit days: updateIntervalDisplay plays the finished
+      // sound when the last set ends. Left in, you'd hear "workout done" twice (interval), or
+      // too early with a set still to go (circuit).
       if(!session.capAlertPlayed && session.dayType !== "interval" && session.dayType !== "circuit"){
         session.capAlertPlayed = true;
         persistSession();
         playFinishedSound();
       }
     } else if(totalSec >= capSec - 60){
-      warn.textContent = "Final minute!";
+      warn.textContent = session.dayType === "circuit" ? "" : "Final minute!";
     } else {
       warn.textContent = "";
     }
